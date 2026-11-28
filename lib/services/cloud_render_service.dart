@@ -182,16 +182,24 @@ class CloudRenderService {
     required String projectName,
     required String templateId,
     required List<OlipSceneItem> scenes,
+    String authorName = 'Aa Baim',
+    String authorHandle = '@bungtemin',
+    String audioTitle = '',
     String chatId = '',
   }) async {
     final jobId = 'fl_${DateTime.now().millisecondsSinceEpoch}';
     final project = {
       'id': jobId,
       'name': projectName,
+      'title': projectName,
       'templateId': templateId,
+      'aspectRatio': '9:16',
       'fps': 30,
       'width': 1080,
       'height': 1920,
+      'authorName': authorName.trim().isEmpty ? 'Aa Baim' : authorName.trim(),
+      'authorHandle': authorHandle.trim().isEmpty ? '@bungtemin' : authorHandle.trim(),
+      if (audioTitle.trim().isNotEmpty) 'audioTitle': audioTitle.trim(),
       'scenes': scenes.map((s) => s.toJson()).toList(),
     };
 

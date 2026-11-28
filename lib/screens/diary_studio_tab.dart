@@ -6,6 +6,8 @@ import '../services/cloud_render_service.dart';
 import '../theme/studio_theme.dart';
 import '../widgets/live_studio_preview.dart';
 
+enum _DiaryTool { text, style, preset, audio }
+
 class DiaryStudioTab extends StatefulWidget {
   const DiaryStudioTab({super.key, required this.onVideoRendered});
   final ValueChanged<RenderedVideoRecord> onVideoRendered;
@@ -89,7 +91,10 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
     ),
   ];
   int _activePage = 0;
-  int _toolTab = 0; // 0: Teks, 1: Gaya, 2: Preset, 3: Audio
+
+  // Clean mode: inspector drawer hidden by default (null), opens on demand!
+  _DiaryTool? _activeTool;
+  bool _isFullscreen = false;
 
   late final TextEditingController _dateCtrl;
   late final TextEditingController _quoteCtrl;
@@ -197,6 +202,13 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
     p.signText = _signCtrl.text;
   }
 
+  void _toggleTool(_DiaryTool tool) {
+    setState(() {
+      _isFullscreen = false;
+      _activeTool = _activeTool == tool ? null : tool;
+    });
+  }
+
   void _selectPage(int idx) {
     _syncPageFromInputs();
     double start = 0;
@@ -284,7 +296,10 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
 
   Future<void> _renderVideo() async {
     _syncPageFromInputs();
-    setState(() => _rendering = true);
+    setState(() {
+      _rendering = true;
+      _activeTool = null;
+    });
     try {
       final rec = await _service.renderDiaryVideo(
         title: _pages.first.dateText.isEmpty ? 'Diary Video' : 'Diary: ${_pages.first.dateText}',
@@ -326,16 +341,31 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
     return _audioFile.isEmpty ? 'Belum dipilih' : _audioFile;
   }
 
+  String _drawerTitle(_DiaryTool tool) {
+    return switch (tool) {
+      _DiaryTool.text => 'Edit Catatan • Halaman ${_activePage + 1}',
+      _DiaryTool.style => 'Gaya Kertas, Tinta & Font',
+      _DiaryTool.preset => 'Template Cepat Diary',
+      _DiaryTool.audio => 'Pilih Musik Latar (BGM)',
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final (visIdx, visProg) = _resolvePageAt(_playheadSec);
     final total = _totalDuration;
+    final keyboardOpen = MediaQuery.of(context).viewInsets.bottom > 60;
 
-    return Column(
-      children: [
-        // 1. TikTok-Style 9:16 Immersive Stage + Corporate Overlay & Floating Right Rail
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxDrawerHeight = keyboardOpen
+            ? (constraints.maxHeight * 0.62).clamp(150.0, 320.0)
+            : (constraints.maxHeight * 0.44).clamp(170.0, 310.0);
+
+        return Column(
+          children: [
+        // 1. Clean Full-Focus 9:16 Stage
         Expanded(
-          flex: 6,
           child: Container(
             width: double.infinity,
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
@@ -350,7 +380,13 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
               alignment: Alignment.center,
               children: [
                 GestureDetector(
-                  onTap: () => setState(() => _playing = !_playing),
+                  onTap: () {
+                    if (_activeTool != null) {
+                      setState(() => _activeTool = null);
+                    } else {
+                      setState(() => _playing = !_playing);
+                    }
+                  },
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
@@ -365,8 +401,8 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
                       ),
                       if (!_playing)
                         Container(
-                          width: 46,
-                          height: 46,
+                          width: 48,
+                          height: 48,
                           decoration: BoxDecoration(
                             color: Colors.black.withValues(alpha: 0.55),
                             shape: BoxShape.circle,
@@ -381,23 +417,21 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
                     ],
                   ),
                 ),
-                // Top-Left Format Pill
+                // Top-Left Clean Pill + Full/Edit Toggle
                 Positioned(
                   top: 2,
                   left: 2,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: StudioTheme.bgGlass,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.crop_portrait_rounded, size: 12, color: StudioTheme.diaryGold),
-                        const SizedBox(width: 4),
-                        Text(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: StudioTheme.bgGlass,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+                        ),
+                        child: Text(
                           '9:16  •  Hal ${visIdx + 1}/${_pages.length}',
                           style: const TextStyle(
                             color: StudioTheme.textPrimary,
@@ -405,8 +439,42 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        onTap: () => setState(() {
+                          _isFullscreen = !_isFullscreen;
+                          if (_isFullscreen) _activeTool = null;
+                        }),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: StudioTheme.bgGlass,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _isFullscreen ? Icons.edit_rounded : Icons.fullscreen_rounded,
+                                size: 13,
+                                color: StudioTheme.diaryGold,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                _isFullscreen ? 'Edit' : 'Full',
+                                style: const TextStyle(
+                                  color: StudioTheme.textPrimary,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 // Top-Right Primary Render CTA
@@ -418,340 +486,343 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
                     onPressed: _renderVideo,
                   ),
                 ),
-                // Right-Side Vertical TikTok Quick Tool Rail
-                Positioned(
-                  right: 2,
-                  bottom: 4,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      StudioRailButton(
-                        icon: Icons.text_fields_rounded,
-                        label: 'Teks',
-                        active: _toolTab == 0,
-                        accentColor: StudioTheme.diaryGold,
-                        onTap: () => setState(() => _toolTab = 0),
-                      ),
-                      StudioRailButton(
-                        icon: Icons.palette_outlined,
-                        label: 'Gaya',
-                        active: _toolTab == 1,
-                        accentColor: StudioTheme.diaryGold,
-                        onTap: () => setState(() => _toolTab = 1),
-                      ),
-                      StudioRailButton(
-                        icon: Icons.auto_awesome_outlined,
-                        label: 'Preset',
-                        active: _toolTab == 2,
-                        accentColor: StudioTheme.diaryGold,
-                        onTap: () => setState(() => _toolTab = 2),
-                      ),
-                      StudioRailButton(
-                        icon: Icons.music_note_rounded,
-                        label: 'Audio',
-                        active: _toolTab == 3,
-                        accentColor: StudioTheme.diaryGold,
-                        onTap: () => setState(() => _toolTab = 3),
-                      ),
-                      StudioRailButton(
-                        icon: Icons.add_rounded,
-                        label: 'Tambah',
-                        accentColor: StudioTheme.primaryLight,
-                        onTap: _addPage,
-                      ),
-                    ],
-                  ),
-                ),
               ],
             ),
           ),
         ),
 
-        // 2. TikTok / CapCut Multi-Track Timeline Strip
-        Container(
-          decoration: const BoxDecoration(
-            color: StudioTheme.bgSurface,
-            border: Border(
-              top: BorderSide(color: StudioTheme.borderSubtle),
-              bottom: BorderSide(color: StudioTheme.borderSubtle),
-            ),
-          ),
-          padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => setState(() => _playing = !_playing),
-                    icon: Icon(
-                      _playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                      color: StudioTheme.textPrimary,
-                      size: 22,
-                    ),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: 'Ulang dari awal',
-                    onPressed: () => setState(() => _playheadSec = 0),
-                    icon: const Icon(
-                      Icons.skip_previous_rounded,
-                      color: StudioTheme.textSecondary,
-                      size: 19,
-                    ),
-                  ),
-                  Text(
-                    '${_fmt(_playheadSec)} / ${_fmt(total)}',
-                    style: const TextStyle(
-                      color: StudioTheme.textSecondary,
-                      fontSize: 11,
-                      fontFamily: 'monospace',
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  Expanded(
-                    child: SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        trackHeight: 2.8,
-                        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5.5),
-                        overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-                      ),
-                      child: Slider(
-                        value: _playheadSec.clamp(0, total),
-                        max: total > 0 ? total : 1,
-                        activeColor: StudioTheme.renderCta,
-                        inactiveColor: StudioTheme.borderSubtle,
-                        onChanged: (v) => setState(() {
-                          _playing = false;
-                          _playheadSec = v;
-                        }),
-                      ),
-                    ),
-                  ),
-                  InkWell(
-                    onTap: _addPage,
-                    borderRadius: BorderRadius.circular(7),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: StudioTheme.bgElevated,
-                        borderRadius: BorderRadius.circular(7),
-                        border: Border.all(color: StudioTheme.borderSubtle),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.add_rounded, size: 14, color: StudioTheme.diaryGold),
-                          SizedBox(width: 2),
-                          Text(
-                            'Hal',
-                            style: TextStyle(
-                              color: StudioTheme.textPrimary,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+        if (!_isFullscreen) ...[
+          // 2. Slim Timeline Strip
+          if (!keyboardOpen)
+            Container(
+            decoration: const BoxDecoration(
+              color: StudioTheme.bgSurface,
+              border: Border(
+                top: BorderSide(color: StudioTheme.borderSubtle),
+                bottom: BorderSide(color: StudioTheme.borderSubtle),
               ),
-              const SizedBox(height: 2),
-              // Video Page Clips Track
-              SizedBox(
-                height: 44,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _pages.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 6),
-                  itemBuilder: (_, i) {
-                    final page = _pages[i];
-                    final sel = i == _activePage;
-                    final playingHere = i == visIdx;
-                    return GestureDetector(
-                      onTap: () => _selectPage(i),
-                      child: Container(
-                        width: 118,
-                        decoration: BoxDecoration(
-                          color: sel ? StudioTheme.bgElevated : StudioTheme.bgCard,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: playingHere
-                                ? StudioTheme.renderCta
-                                : (sel ? StudioTheme.textPrimary : StudioTheme.borderSubtle),
-                            width: playingHere || sel ? 1.5 : 1,
-                          ),
+            ),
+            padding: const EdgeInsets.fromLTRB(10, 3, 10, 7),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => setState(() => _playing = !_playing),
+                      icon: Icon(
+                        _playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                        color: StudioTheme.textPrimary,
+                        size: 21,
+                      ),
+                    ),
+                    Text(
+                      '${_fmt(_playheadSec)} / ${_fmt(total)}',
+                      style: const TextStyle(
+                        color: StudioTheme.textSecondary,
+                        fontSize: 10.5,
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Expanded(
+                      child: SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          trackHeight: 2.6,
+                          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+                          overlayShape: const RoundSliderOverlayShape(overlayRadius: 11),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        child: Slider(
+                          value: _playheadSec.clamp(0.0, total > 0 ? total : 1.0),
+                          max: total > 0 ? total : 1.0,
+                          activeColor: StudioTheme.renderCta,
+                          inactiveColor: StudioTheme.borderSubtle,
+                          onChanged: (v) => setState(() {
+                            _playing = false;
+                            _playheadSec = v;
+                          }),
+                        ),
+                      ),
+                    ),
+                    InkWell(
+                      onTap: _addPage,
+                      borderRadius: BorderRadius.circular(7),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: StudioTheme.bgElevated,
+                          borderRadius: BorderRadius.circular(7),
+                          border: Border.all(color: StudioTheme.borderSubtle),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Container(
-                              height: 3,
-                              decoration: const BoxDecoration(
-                                color: StudioTheme.diaryGold,
-                                borderRadius: BorderRadius.vertical(top: Radius.circular(7)),
-                              ),
-                            ),
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          Text(
-                                            'Hal ${i + 1} • ${page.duration}s',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: StudioTheme.textPrimary,
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                          Text(
-                                            page.quote.replaceAll('\n', ' '),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: StudioTheme.textMuted,
-                                              fontSize: 9,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    if (_pages.length > 1 && sel)
-                                      GestureDetector(
-                                        onTap: () => _removePage(i),
-                                        child: const Icon(
-                                          Icons.close_rounded,
-                                          size: 14,
-                                          color: StudioTheme.danger,
-                                        ),
-                                      ),
-                                  ],
-                                ),
+                            Icon(Icons.add_rounded, size: 13, color: StudioTheme.diaryGold),
+                            SizedBox(width: 2),
+                            Text(
+                              'Hal',
+                              style: TextStyle(
+                                color: StudioTheme.textPrimary,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ],
                         ),
                       ),
-                    );
-                  },
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 5),
-              // Mini Audio Track Bar (TikTok-style sound strip)
-              GestureDetector(
-                onTap: () => setState(() => _toolTab = 3),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: StudioTheme.primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: StudioTheme.primary.withValues(alpha: 0.25)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.graphic_eq_rounded, size: 13, color: StudioTheme.primaryLight),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          'Audio: $_selectedAudioTitle',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: StudioTheme.primaryLight,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
+                SizedBox(
+                  height: 40,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _pages.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 6),
+                    itemBuilder: (_, i) {
+                      final page = _pages[i];
+                      final sel = i == _activePage;
+                      final playingHere = i == visIdx;
+                      return GestureDetector(
+                        onTap: () => _selectPage(i),
+                        child: Container(
+                          width: 114,
+                          decoration: BoxDecoration(
+                            color: sel ? StudioTheme.bgElevated : StudioTheme.bgCard,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: playingHere
+                                  ? StudioTheme.renderCta
+                                  : (sel ? StudioTheme.textPrimary : StudioTheme.borderSubtle),
+                              width: playingHere || sel ? 1.4 : 1,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                height: 2.8,
+                                decoration: const BoxDecoration(
+                                  color: StudioTheme.diaryGold,
+                                  borderRadius: BorderRadius.vertical(top: Radius.circular(7)),
+                                ),
+                              ),
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            Text(
+                                              'Hal ${i + 1} • ${page.duration}s',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: StudioTheme.textPrimary,
+                                                fontSize: 9.5,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                            Text(
+                                              page.quote.replaceAll('\n', ' '),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: StudioTheme.textMuted,
+                                                fontSize: 8.5,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      if (_pages.length > 1 && sel)
+                                        GestureDetector(
+                                          onTap: () => _removePage(i),
+                                          child: const Icon(
+                                            Icons.close_rounded,
+                                            size: 13,
+                                            color: StudioTheme.danger,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                      const Text(
-                        'Ubah',
-                        style: TextStyle(
-                          color: StudioTheme.textSecondary,
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w700,
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 5),
+                GestureDetector(
+                  onTap: () => _toggleTool(_DiaryTool.audio),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+                    decoration: BoxDecoration(
+                      color: StudioTheme.primary.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: StudioTheme.primary.withValues(alpha: 0.25)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.graphic_eq_rounded, size: 12, color: StudioTheme.primaryLight),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Audio: $_selectedAudioTitle',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: StudioTheme.primaryLight,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        // 3. Corporate Modern Bottom Editor Dock
-        Expanded(
-          flex: 4,
-          child: Container(
-            color: StudioTheme.bgCanvas,
-            child: Column(
-              children: [
-                Container(
-                  color: StudioTheme.bgSurface,
-                  child: Row(
-                    children: [
-                      _dockTab(0, Icons.text_fields_rounded, 'Teks'),
-                      _dockTab(1, Icons.palette_outlined, 'Gaya'),
-                      _dockTab(2, Icons.auto_awesome_outlined, 'Preset'),
-                      _dockTab(3, Icons.music_note_rounded, 'Audio'),
-                    ],
-                  ),
-                ),
-                const Divider(height: 1, color: StudioTheme.borderSubtle),
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(12),
-                    child: _buildToolPanel(),
+                        const Text(
+                          'Ubah',
+                          style: TextStyle(color: StudioTheme.textSecondary, fontSize: 9, fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-        ),
+
+          // 3. On-Demand Slide-Up Inspector Drawer (hidden when _activeTool == null!)
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            child: _activeTool == null
+                ? const SizedBox.shrink()
+                : Container(
+                    width: double.infinity,
+                    constraints: BoxConstraints(maxHeight: maxDrawerHeight),
+                    decoration: const BoxDecoration(
+                      color: StudioTheme.bgCanvas,
+                      border: Border(bottom: BorderSide(color: StudioTheme.borderSubtle)),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
+                          decoration: const BoxDecoration(
+                            color: StudioTheme.bgSurface,
+                            border: Border(bottom: BorderSide(color: StudioTheme.borderSubtle)),
+                          ),
+                          child: Row(
+                            children: [
+                              Text(
+                                _drawerTitle(_activeTool!),
+                                style: const TextStyle(
+                                  color: StudioTheme.diaryGold,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.3,
+                                ),
+                              ),
+                              const Spacer(),
+                              GestureDetector(
+                                onTap: () => setState(() => _activeTool = null),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: StudioTheme.bgElevated,
+                                    borderRadius: BorderRadius.circular(7),
+                                    border: Border.all(color: StudioTheme.borderSubtle),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.check_rounded, size: 13, color: StudioTheme.success),
+                                      SizedBox(width: 4),
+                                      Text(
+                                        'Selesai',
+                                        style: TextStyle(
+                                          color: StudioTheme.textPrimary,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Flexible(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.all(12),
+                            child: _buildInspectorBody(),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+
+          // 4. Clean Bottom Icon Deck (54px)
+          Container(
+            height: 54,
+            color: StudioTheme.bgSurface,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
+              children: [
+                _deckBtn(_DiaryTool.text, Icons.text_fields_rounded, 'Teks'),
+                _deckBtn(_DiaryTool.style, Icons.palette_outlined, 'Gaya'),
+                _deckBtn(_DiaryTool.preset, Icons.auto_awesome_outlined, 'Preset'),
+                _deckBtn(_DiaryTool.audio, Icons.music_note_rounded, 'Audio'),
+              ],
+            ),
+          ),
+        ],
       ],
+        );
+      },
     );
   }
 
-  Widget _dockTab(int idx, IconData icon, String label) {
-    final active = _toolTab == idx;
+  Widget _deckBtn(_DiaryTool tool, IconData icon, String label) {
+    final active = _activeTool == tool;
     return Expanded(
       child: InkWell(
-        onTap: () => setState(() => _toolTab = idx),
+        onTap: () => _toggleTool(tool),
+        borderRadius: BorderRadius.circular(10),
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 5),
           decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: active ? StudioTheme.primaryLight : Colors.transparent,
-                width: 2,
-              ),
+            color: active ? StudioTheme.diaryGold.withValues(alpha: 0.16) : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: active ? StudioTheme.diaryGold.withValues(alpha: 0.5) : Colors.transparent,
             ),
           ),
-          child: Row(
+          child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
                 icon,
-                size: 15,
-                color: active ? StudioTheme.primaryLight : StudioTheme.textMuted,
+                size: 17,
+                color: active ? StudioTheme.diaryGold : StudioTheme.textSecondary,
               ),
-              const SizedBox(width: 4),
+              const SizedBox(height: 2),
               Text(
                 label,
                 style: TextStyle(
                   color: active ? StudioTheme.textPrimary : StudioTheme.textMuted,
-                  fontSize: 11,
-                  fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                  fontSize: 9.5,
+                  fontWeight: active ? FontWeight.w800 : FontWeight.w600,
                 ),
               ),
             ],
@@ -761,408 +832,324 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
     );
   }
 
-  Widget _buildToolPanel() {
-    if (_toolTab == 0) {
-      final cur = _pages[_activePage];
-      return Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _dateCtrl,
-                  onChanged: (_) => setState(_syncPageFromInputs),
-                  style: const TextStyle(color: StudioTheme.textPrimary, fontSize: 13),
-                  decoration: const InputDecoration(labelText: 'Header / Tanggal'),
+  Widget _buildInspectorBody() {
+    switch (_activeTool) {
+      case _DiaryTool.text:
+        final cur = _pages[_activePage];
+        return Column(
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _dateCtrl,
+                    onChanged: (_) => setState(_syncPageFromInputs),
+                    style: const TextStyle(color: StudioTheme.textPrimary, fontSize: 12.5),
+                    decoration: const InputDecoration(labelText: 'Header / Tanggal'),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: _signCtrl,
-                  onChanged: (_) => setState(_syncPageFromInputs),
-                  style: const TextStyle(color: StudioTheme.textPrimary, fontSize: 13),
-                  decoration: const InputDecoration(labelText: 'Tanda Tangan'),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _signCtrl,
+                    onChanged: (_) => setState(_syncPageFromInputs),
+                    style: const TextStyle(color: StudioTheme.textPrimary, fontSize: 12.5),
+                    decoration: const InputDecoration(labelText: 'Tanda Tangan'),
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _quoteCtrl,
-            onChanged: (_) => setState(_syncPageFromInputs),
-            maxLines: 3,
-            style: const TextStyle(color: StudioTheme.textPrimary, fontSize: 13),
-            decoration: const InputDecoration(labelText: 'Isi Catatan Diary'),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              _miniActionBtn(
-                icon: Icons.copy_rounded,
-                label: 'Duplikat',
-                onTap: _duplicateActivePage,
-              ),
-              const SizedBox(width: 6),
-              _miniActionBtn(
-                icon: Icons.chevron_left_rounded,
-                label: 'Geser Kiri',
-                enabled: _activePage > 0,
-                onTap: () => _moveActivePage(-1),
-              ),
-              const SizedBox(width: 6),
-              _miniActionBtn(
-                icon: Icons.chevron_right_rounded,
-                label: 'Geser Kanan',
-                enabled: _activePage < _pages.length - 1,
-                onTap: () => _moveActivePage(1),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              const SizedBox(
-                width: 86,
-                child: Text(
-                  'Durasi Tulis',
-                  style: TextStyle(color: StudioTheme.textSecondary, fontSize: 11, fontWeight: FontWeight.w600),
-                ),
-              ),
-              Expanded(
-                child: Slider(
-                  value: cur.duration.toDouble().clamp(5, 30),
-                  min: 5,
-                  max: 30,
-                  divisions: 25,
-                  activeColor: StudioTheme.primaryLight,
-                  inactiveColor: StudioTheme.borderSubtle,
-                  onChanged: (v) => setState(() => cur.duration = v.round()),
-                ),
-              ),
-              _pillValue('${cur.duration}s'),
-            ],
-          ),
-          Row(
-            children: [
-              const SizedBox(
-                width: 86,
-                child: Text(
-                  'Jeda Baca',
-                  style: TextStyle(color: StudioTheme.textSecondary, fontSize: 11, fontWeight: FontWeight.w600),
-                ),
-              ),
-              Expanded(
-                child: Slider(
-                  value: cur.pauseDuration.toDouble().clamp(1, 6),
-                  min: 1,
-                  max: 6,
-                  divisions: 5,
-                  activeColor: StudioTheme.diaryGold,
-                  inactiveColor: StudioTheme.borderSubtle,
-                  onChanged: (v) => setState(() => cur.pauseDuration = v.round()),
-                ),
-              ),
-              _pillValue('${cur.pauseDuration}s'),
-            ],
-          ),
-        ],
-      );
-    }
-
-    if (_toolTab == 1) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'GAYA KERTAS',
-            style: TextStyle(
-              color: StudioTheme.textMuted,
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
+              ],
             ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _papers.map((p) {
-              final sel = _paperStyle == p.$1;
-              return GestureDetector(
-                onTap: () => setState(() => _paperStyle = p.$1),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: sel ? StudioTheme.primary.withValues(alpha: 0.18) : StudioTheme.bgCard,
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(
-                      color: sel ? StudioTheme.primaryLight : StudioTheme.borderSubtle,
-                      width: sel ? 1.4 : 1,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 14,
-                        height: 14,
-                        decoration: BoxDecoration(
-                          color: p.$3,
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: Colors.white24),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        p.$2,
-                        style: TextStyle(
-                          color: sel ? StudioTheme.textPrimary : StudioTheme.textSecondary,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'WARNA TINTA',
-            style: TextStyle(
-              color: StudioTheme.textMuted,
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
+            const SizedBox(height: 8),
+            TextField(
+              controller: _quoteCtrl,
+              onChanged: (_) => setState(_syncPageFromInputs),
+              maxLines: 3,
+              style: const TextStyle(color: StudioTheme.textPrimary, fontSize: 12.5),
+              decoration: const InputDecoration(labelText: 'Isi Catatan Diary'),
             ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _inks.map((i) {
-              final sel = _inkColor == i.$1;
-              final swatch = parseHexColor(i.$1);
-              return GestureDetector(
-                onTap: () => setState(() => _inkColor = i.$1),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: sel ? StudioTheme.bgElevated : StudioTheme.bgCard,
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(
-                      color: sel ? StudioTheme.primaryLight : StudioTheme.borderSubtle,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 13,
-                        height: 13,
-                        decoration: BoxDecoration(
-                          color: swatch,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white38),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        i.$2,
-                        style: TextStyle(
-                          color: sel ? StudioTheme.textPrimary : StudioTheme.textSecondary,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                _miniActionBtn(icon: Icons.copy_rounded, label: 'Duplikat', onTap: _duplicateActivePage),
+                const SizedBox(width: 6),
+                _miniActionBtn(
+                  icon: Icons.chevron_left_rounded,
+                  label: 'Geser Kiri',
+                  enabled: _activePage > 0,
+                  onTap: () => _moveActivePage(-1),
                 ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'FONT TULISAN',
-            style: TextStyle(
-              color: StudioTheme.textMuted,
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
+                const SizedBox(width: 6),
+                _miniActionBtn(
+                  icon: Icons.chevron_right_rounded,
+                  label: 'Geser Kanan',
+                  enabled: _activePage < _pages.length - 1,
+                  onTap: () => _moveActivePage(1),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _fonts.map((f) {
-              final sel = _fontName == f;
-              return GestureDetector(
-                onTap: () => setState(() => _fontName = f),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: sel ? StudioTheme.primary : StudioTheme.bgCard,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: sel ? StudioTheme.primaryLight : StudioTheme.borderSubtle,
-                    ),
-                  ),
-                  child: Text(
-                    f[0].toUpperCase() + f.substring(1),
-                    style: TextStyle(
-                      color: sel ? Colors.white : StudioTheme.textSecondary,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-        ],
-      );
-    }
-
-    if (_toolTab == 2) {
-      final allPresets = [..._builtInPresets, ..._presets];
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Text(
-                'TEMPLATE CEPAT DIARY',
-                style: TextStyle(
-                  color: StudioTheme.textMuted,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.8,
-                ),
-              ),
-              const Spacer(),
-              if (_loadingMeta)
+            const SizedBox(height: 6),
+            Row(
+              children: [
                 const SizedBox(
-                  width: 12,
-                  height: 12,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: StudioTheme.primaryLight),
+                  width: 82,
+                  child: Text('Durasi Tulis', style: TextStyle(color: StudioTheme.textSecondary, fontSize: 11)),
                 ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: allPresets.map((p) {
-              return GestureDetector(
-                onTap: () => _applyPreset(p),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: StudioTheme.bgCard,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: StudioTheme.borderSubtle),
+                Expanded(
+                  child: Slider(
+                    value: cur.duration.toDouble().clamp(5, 30),
+                    min: 5,
+                    max: 30,
+                    divisions: 25,
+                    activeColor: StudioTheme.primaryLight,
+                    inactiveColor: StudioTheme.borderSubtle,
+                    onChanged: (v) => setState(() => cur.duration = v.round()),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.auto_awesome_rounded, size: 13, color: StudioTheme.diaryGold),
-                      const SizedBox(width: 6),
-                      Text(
-                        p.title,
-                        style: const TextStyle(
-                          color: StudioTheme.textPrimary,
-                          fontSize: 11.5,
+                ),
+                _pillValue('${cur.duration}s'),
+              ],
+            ),
+            Row(
+              children: [
+                const SizedBox(
+                  width: 82,
+                  child: Text('Jeda Baca', style: TextStyle(color: StudioTheme.textSecondary, fontSize: 11)),
+                ),
+                Expanded(
+                  child: Slider(
+                    value: cur.pauseDuration.toDouble().clamp(1, 6),
+                    min: 1,
+                    max: 6,
+                    divisions: 5,
+                    activeColor: StudioTheme.diaryGold,
+                    inactiveColor: StudioTheme.borderSubtle,
+                    onChanged: (v) => setState(() => cur.pauseDuration = v.round()),
+                  ),
+                ),
+                _pillValue('${cur.pauseDuration}s'),
+              ],
+            ),
+          ],
+        );
+
+      case _DiaryTool.style:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'GAYA KERTAS',
+              style: TextStyle(color: StudioTheme.textMuted, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.8),
+            ),
+            const SizedBox(height: 7),
+            Wrap(
+              spacing: 8,
+              runSpacing: 7,
+              children: _papers.map((p) {
+                final sel = _paperStyle == p.$1;
+                return GestureDetector(
+                  onTap: () => setState(() => _paperStyle = p.$1),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: sel ? StudioTheme.primary.withValues(alpha: 0.18) : StudioTheme.bgCard,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: sel ? StudioTheme.primaryLight : StudioTheme.borderSubtle),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 13,
+                          height: 13,
+                          decoration: BoxDecoration(
+                            color: p.$3,
+                            borderRadius: BorderRadius.circular(3),
+                            border: Border.all(color: Colors.white24),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          p.$2,
+                          style: TextStyle(
+                            color: sel ? StudioTheme.textPrimary : StudioTheme.textSecondary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'WARNA TINTA & FONT',
+              style: TextStyle(color: StudioTheme.textMuted, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.8),
+            ),
+            const SizedBox(height: 7),
+            Wrap(
+              spacing: 7,
+              runSpacing: 7,
+              children: [
+                ..._inks.map((i) {
+                  final sel = _inkColor == i.$1;
+                  return GestureDetector(
+                    onTap: () => setState(() => _inkColor = i.$1),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: sel ? StudioTheme.bgElevated : StudioTheme.bgCard,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: sel ? StudioTheme.primaryLight : StudioTheme.borderSubtle),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 11,
+                            height: 11,
+                            decoration: BoxDecoration(
+                              color: parseHexColor(i.$1),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white38),
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            i.$2,
+                            style: TextStyle(
+                              color: sel ? StudioTheme.textPrimary : StudioTheme.textSecondary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+                ..._fonts.map((f) {
+                  final sel = _fontName == f;
+                  return GestureDetector(
+                    onTap: () => setState(() => _fontName = f),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: sel ? StudioTheme.primary : StudioTheme.bgCard,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: sel ? StudioTheme.primaryLight : StudioTheme.borderSubtle),
+                      ),
+                      child: Text(
+                        f[0].toUpperCase() + f.substring(1),
+                        style: TextStyle(
+                          color: sel ? Colors.white : StudioTheme.textSecondary,
+                          fontSize: 11,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ],
+        );
+
+      case _DiaryTool.preset:
+        final allPresets = [..._builtInPresets, ..._presets];
+        return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: allPresets.map((p) {
+            return GestureDetector(
+              onTap: () => _applyPreset(p),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                decoration: BoxDecoration(
+                  color: StudioTheme.bgCard,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: StudioTheme.borderSubtle),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.auto_awesome_rounded, size: 13, color: StudioTheme.diaryGold),
+                    const SizedBox(width: 6),
+                    Text(
+                      p.title,
+                      style: const TextStyle(color: StudioTheme.textPrimary, fontSize: 11.5, fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }).toList(),
+        );
+
+      case _DiaryTool.audio:
+        if (_loadingMeta) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: CircularProgressIndicator(color: StudioTheme.primaryLight),
+            ),
+          );
+        }
+        if (_audios.isEmpty) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(14),
+              child: Text('Daftar musik latar belum tersedia.', style: TextStyle(color: StudioTheme.textMuted, fontSize: 12)),
+            ),
+          );
+        }
+        return Column(
+          children: [
+            for (final a in _audios)
+              GestureDetector(
+                onTap: () => setState(() => _audioFile = a.id),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 7),
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: _audioFile == a.id ? StudioTheme.primary.withValues(alpha: 0.15) : StudioTheme.bgCard,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(
+                      color: _audioFile == a.id ? StudioTheme.primaryLight : StudioTheme.borderSubtle,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.music_note_rounded,
+                        size: 15,
+                        color: _audioFile == a.id ? StudioTheme.primaryLight : StudioTheme.textMuted,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          a.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: _audioFile == a.id ? StudioTheme.textPrimary : StudioTheme.textSecondary,
+                            fontSize: 12,
+                            fontWeight: _audioFile == a.id ? FontWeight.w700 : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      if (_audioFile == a.id)
+                        const Icon(Icons.check_circle_rounded, size: 15, color: StudioTheme.primaryLight),
                     ],
                   ),
                 ),
-              );
-            }).toList(),
-          ),
-        ],
-      );
-    }
+              ),
+          ],
+        );
 
-    if (_loadingMeta) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(20),
-          child: CircularProgressIndicator(color: StudioTheme.primaryLight),
-        ),
-      );
+      case null:
+        return const SizedBox.shrink();
     }
-    if (_audios.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(16),
-          child: Text(
-            'Daftar musik latar belum tersedia.',
-            style: TextStyle(color: StudioTheme.textMuted, fontSize: 12),
-          ),
-        ),
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'MUSIK LATAR (BGM)',
-          style: TextStyle(
-            color: StudioTheme.textMuted,
-            fontSize: 10,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.8,
-          ),
-        ),
-        const SizedBox(height: 8),
-        for (final a in _audios)
-          GestureDetector(
-            onTap: () => setState(() => _audioFile = a.id),
-            child: Container(
-              margin: const EdgeInsets.only(bottom: 7),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: _audioFile == a.id
-                    ? StudioTheme.primary.withValues(alpha: 0.15)
-                    : StudioTheme.bgCard,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: _audioFile == a.id ? StudioTheme.primaryLight : StudioTheme.borderSubtle,
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.music_note_rounded,
-                    size: 16,
-                    color: _audioFile == a.id ? StudioTheme.primaryLight : StudioTheme.textMuted,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      a.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: _audioFile == a.id ? StudioTheme.textPrimary : StudioTheme.textSecondary,
-                        fontSize: 12.5,
-                        fontWeight: _audioFile == a.id ? FontWeight.w700 : FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                  if (_audioFile == a.id)
-                    const Icon(Icons.check_circle_rounded, size: 16, color: StudioTheme.primaryLight),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
   }
 
   Widget _pillValue(String text) {
@@ -1177,11 +1164,7 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
       ),
       child: Text(
         text,
-        style: const TextStyle(
-          color: StudioTheme.primaryLight,
-          fontSize: 11,
-          fontWeight: FontWeight.w800,
-        ),
+        style: const TextStyle(color: StudioTheme.primaryLight, fontSize: 11, fontWeight: FontWeight.w800),
       ),
     );
   }
@@ -1206,11 +1189,7 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                icon,
-                size: 14,
-                color: enabled ? StudioTheme.diaryGold : StudioTheme.textMuted,
-              ),
+              Icon(icon, size: 14, color: enabled ? StudioTheme.diaryGold : StudioTheme.textMuted),
               const SizedBox(width: 4),
               Text(
                 label,

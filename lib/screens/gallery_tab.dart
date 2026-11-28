@@ -143,12 +143,20 @@ class _GalleryTabState extends State<GalleryTab> {
           ),
           child: Row(
             children: [
-              _filterChip('all', 'Semua (${widget.history.length})'),
-              const SizedBox(width: 6),
-              _filterChip('diary', 'Diary'),
-              const SizedBox(width: 6),
-              _filterChip('olip', 'Olip'),
-              const Spacer(),
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _filterChip('all', 'Semua (${widget.history.length})'),
+                      const SizedBox(width: 6),
+                      _filterChip('diary', 'Diary'),
+                      const SizedBox(width: 6),
+                      _filterChip('olip', 'Olip'),
+                    ],
+                  ),
+                ),
+              ),
               IconButton(
                 visualDensity: VisualDensity.compact,
                 tooltip: 'Muat ulang',

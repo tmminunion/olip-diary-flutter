@@ -77,10 +77,15 @@ class DiaryLiveCanvas extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(14.8),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              CustomPaint(
+          child: FittedBox(
+            fit: BoxFit.contain,
+            child: SizedBox(
+              width: 225,
+              height: 400,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  CustomPaint(
                 painter: _PaperPatternPainter(paperStyle: paperStyle, isDark: isDarkPaper),
               ),
               Padding(
@@ -157,6 +162,8 @@ class DiaryLiveCanvas extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
         ),
       ),
     );
@@ -247,10 +254,15 @@ class OlipLiveCanvas extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(14.8),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // Subtle ambient motion orb
+          child: FittedBox(
+            fit: BoxFit.contain,
+            child: SizedBox(
+              width: 225,
+              height: 400,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Subtle ambient motion orb
               Positioned(
                 top: -20 + sin(sceneProgress * pi * 2) * 16,
                 right: -25 + cos(sceneProgress * pi * 2) * 12,
@@ -291,6 +303,8 @@ class OlipLiveCanvas extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
         ),
       ),
     );
