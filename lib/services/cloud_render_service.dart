@@ -75,7 +75,7 @@ class CloudRenderService {
     } catch (_) {}
     return const CloudHealthInfo(
       online: false,
-      service: 'Cloud Run Tidak Terjangkau',
+      service: 'Server Render Tidak Terjangkau',
       region: '-',
     );
   }
@@ -172,7 +172,7 @@ class CloudRenderService {
       relativePath: relUrl,
       createdAtIso: DateTime.now().toIso8601String(),
       durationSec: (data['duration'] as num?)?.toDouble(),
-      engine: 'Diary PIL + FFmpeg (Cloud Run)',
+      engine: 'Diary Render Engine',
     );
     await saveHistoryRecord(rec);
     return rec;
@@ -215,6 +215,10 @@ class CloudRenderService {
 
     final file = '${data['file'] ?? ''}';
     final rel = file.startsWith('/out/') ? file : '/out/$file';
+    final rawEngine = '${data['engine'] ?? 'Olip Render Engine'}';
+    final cleanEngine = rawEngine
+        .replaceAll(RegExp(r'\s*\(?Cloud\s*Run\)?', caseSensitive: false), '')
+        .trim();
     final rec = RenderedVideoRecord(
       id: jobId,
       title: projectName,
@@ -222,7 +226,7 @@ class CloudRenderService {
       remoteUrl: resolveMediaUrl(rel),
       relativePath: rel,
       createdAtIso: DateTime.now().toIso8601String(),
-      engine: '${data['engine'] ?? 'Remotion (Cloud Run)'}',
+      engine: cleanEngine.isEmpty ? 'Olip Render Engine' : cleanEngine,
     );
     await saveHistoryRecord(rec);
     return rec;

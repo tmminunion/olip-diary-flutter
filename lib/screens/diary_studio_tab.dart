@@ -3,6 +3,7 @@ import 'package:flutter/scheduler.dart';
 
 import '../models/studio_models.dart';
 import '../services/cloud_render_service.dart';
+import '../theme/studio_theme.dart';
 import '../widgets/live_studio_preview.dart';
 
 class DiaryStudioTab extends StatefulWidget {
@@ -21,6 +22,61 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
   List<DiaryPreset> _presets = const [];
   List<AudioTrackItem> _audios = const [];
   bool _loadingMeta = true;
+
+  static const List<DiaryPreset> _builtInPresets = [
+    DiaryPreset(
+      id: 'local_exec_note',
+      title: 'Refleksi Kerja',
+      category: 'Korporat',
+      dateText: 'Catatan Eksekutif',
+      quote: 'Konsistensi kecil setiap hari jauh lebih kuat daripada rencana besar yang tak pernah dimulai.',
+      signText: '— Catatan Harian',
+      fontName: 'caveat',
+      paperStyle: 'ruled',
+      inkColor: '#1a368a',
+      duration: 10,
+      audioFile: '',
+    ),
+    DiaryPreset(
+      id: 'local_night_calm',
+      title: 'Malam Tenang',
+      category: 'Refleksi',
+      dateText: 'Pukul 22.00',
+      quote: 'Terima kasih sudah bertahan sejauh ini.\nTutup lelahmu malam ini, esok kita mulai lagi dengan tenang.',
+      signText: '— Untuk Diriku',
+      fontName: 'dancing',
+      paperStyle: 'dark',
+      inkColor: '#1f2937',
+      duration: 12,
+      audioFile: '',
+    ),
+    DiaryPreset(
+      id: 'local_vintage_quote',
+      title: 'Kertas Vintage',
+      category: 'Estetik',
+      dateText: 'Jurnal Pekan Ini',
+      quote: 'Bukan seberapa cepat kamu melangkah, tapi seberapa pasti kamu tidak berhenti.',
+      signText: '— Diary Studio',
+      fontName: 'kalam',
+      paperStyle: 'vintage',
+      inkColor: '#7c2d12',
+      duration: 11,
+      audioFile: '',
+    ),
+    DiaryPreset(
+      id: 'local_spiral_gratitude',
+      title: '3 Hal Disyukuri',
+      category: 'Harian',
+      dateText: 'Syukur Hari Ini',
+      quote: '1. Kesehatan yang masih terjaga\n2. Tim yang solid & saling bantu\n3. Waktu berkualitas bersama keluarga',
+      signText: '— Jurnal Syukur',
+      fontName: 'patrick',
+      paperStyle: 'spiral',
+      inkColor: '#1f2937',
+      duration: 12,
+      audioFile: '',
+    ),
+  ];
 
   final List<DiaryPageItem> _pages = [
     DiaryPageItem(
@@ -50,7 +106,13 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
   bool _rendering = false;
 
   static const _fonts = ['caveat', 'dancing', 'indie', 'kalam', 'patrick'];
-  static const _papers = ['ruled', 'grid', 'vintage', 'spiral', 'dark'];
+  static const _papers = [
+    ('ruled', 'Bergaris', Color(0xFFFFFDF7)),
+    ('grid', 'Kotak', Color(0xFFEFF6FF)),
+    ('vintage', 'Vintage', Color(0xFFF3DEC0)),
+    ('spiral', 'Spiral', Color(0xFFFFFBF2)),
+    ('dark', 'Gelap', Color(0xFF141824)),
+  ];
   static const _inks = [
     ('#1a368a', 'Biru Pena'),
     ('#1f2937', 'Hitam'),
@@ -67,7 +129,7 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
     _dateCtrl = TextEditingController(text: _pages[0].dateText);
     _quoteCtrl = TextEditingController(text: _pages[0].quote);
     _signCtrl = TextEditingController(text: _pages[0].signText);
-    _loadCloudMetadata();
+    _loadMetadata();
     _ticker = createTicker(_onTick)..start();
   }
 
@@ -105,7 +167,7 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
     return (0, 0.0);
   }
 
-  Future<void> _loadCloudMetadata() async {
+  Future<void> _loadMetadata() async {
     setState(() => _loadingMeta = true);
     try {
       final results = await Future.wait([
@@ -143,7 +205,7 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
     }
     setState(() {
       _activePage = idx;
-      _playheadSec = start + 0.1;
+      _playheadSec = start + 0.05;
       _dateCtrl.text = _pages[idx].dateText;
       _quoteCtrl.text = _pages[idx].quote;
       _signCtrl.text = _pages[idx].signText;
@@ -166,6 +228,39 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
     _selectPage(_pages.length - 1);
   }
 
+  void _duplicateActivePage() {
+    _syncPageFromInputs();
+    final copy = _pages[_activePage].clone();
+    setState(() {
+      _pages.insert(_activePage + 1, copy);
+    });
+    _selectPage(_activePage + 1);
+  }
+
+  void _moveActivePage(int delta) {
+    final target = _activePage + delta;
+    if (target < 0 || target >= _pages.length) return;
+    _syncPageFromInputs();
+    setState(() {
+      final item = _pages.removeAt(_activePage);
+      _pages.insert(target, item);
+      _activePage = target;
+    });
+    _selectPage(target);
+  }
+
+  void _removePage(int idx) {
+    if (_pages.length <= 1) return;
+    setState(() {
+      _pages.removeAt(idx);
+      _activePage = (_activePage - 1).clamp(0, _pages.length - 1);
+      _playheadSec = 0;
+      _dateCtrl.text = _pages[_activePage].dateText;
+      _quoteCtrl.text = _pages[_activePage].quote;
+      _signCtrl.text = _pages[_activePage].signText;
+    });
+  }
+
   void _applyPreset(DiaryPreset preset) {
     setState(() {
       _pages[_activePage] = DiaryPageItem(
@@ -179,7 +274,7 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
       _quoteCtrl.text = preset.quote;
       _signCtrl.text = preset.signText;
       _fontName = _fonts.contains(preset.fontName) ? preset.fontName : 'caveat';
-      _paperStyle = _papers.contains(preset.paperStyle) ? preset.paperStyle : 'ruled';
+      _paperStyle = _papers.any((p) => p.$1 == preset.paperStyle) ? preset.paperStyle : 'ruled';
       _inkColor = preset.inkColor;
       if (preset.audioFile.isNotEmpty) _audioFile = preset.audioFile;
       _playheadSec = 0;
@@ -203,14 +298,14 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
       widget.onVideoRendered(rec);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Video Diary MP4 selesai dirender di Cloud Run!'),
-          backgroundColor: Color(0xFF059669),
+          content: Text('Video Diary selesai dirender!'),
+          backgroundColor: StudioTheme.success,
         ),
       );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Render gagal: $e'), backgroundColor: Colors.redAccent),
+          SnackBar(content: Text('Render gagal: $e'), backgroundColor: StudioTheme.danger),
         );
       }
     } finally {
@@ -224,6 +319,13 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
     return '$m:$rem';
   }
 
+  String get _selectedAudioTitle {
+    for (final a in _audios) {
+      if (a.id == _audioFile) return a.title;
+    }
+    return _audioFile.isEmpty ? 'Belum dipilih' : _audioFile;
+  }
+
   @override
   Widget build(BuildContext context) {
     final (visIdx, visProg) = _resolvePageAt(_playheadSec);
@@ -231,46 +333,133 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
 
     return Column(
       children: [
-        // 1. CapCut/Canva-style Live 9:16 Stage
+        // 1. TikTok-Style 9:16 Immersive Stage + Corporate Overlay & Floating Right Rail
         Expanded(
-          flex: 5,
+          flex: 6,
           child: Container(
             width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
             decoration: const BoxDecoration(
               gradient: RadialGradient(
                 center: Alignment.center,
-                radius: 1.0,
-                colors: [Color(0xFF1A1624), Color(0xFF070A16)],
+                radius: 0.95,
+                colors: [Color(0xFF161C29), StudioTheme.bgCanvas],
               ),
             ),
             child: Stack(
               alignment: Alignment.center,
               children: [
-                DiaryLiveCanvas(
-                  page: _pages[visIdx],
-                  paperStyle: _paperStyle,
-                  inkColorHex: _inkColor,
-                  fontName: _fontName,
-                  progress: visProg,
-                  pageIndex: visIdx,
-                  totalPages: _pages.length,
+                GestureDetector(
+                  onTap: () => setState(() => _playing = !_playing),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      DiaryLiveCanvas(
+                        page: _pages[visIdx],
+                        paperStyle: _paperStyle,
+                        inkColorHex: _inkColor,
+                        fontName: _fontName,
+                        progress: visProg,
+                        pageIndex: visIdx,
+                        totalPages: _pages.length,
+                      ),
+                      if (!_playing)
+                        Container(
+                          width: 46,
+                          height: 46,
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.55),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white24),
+                          ),
+                          child: const Icon(
+                            Icons.play_arrow_rounded,
+                            color: Colors.white,
+                            size: 28,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
+                // Top-Left Format Pill
                 Positioned(
-                  top: 4,
-                  right: 4,
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFF59E0B),
-                      foregroundColor: Colors.black,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),
+                  top: 2,
+                  left: 2,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: StudioTheme.bgGlass,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
                     ),
-                    onPressed: _rendering ? null : _renderVideo,
-                    icon: _rendering
-                        ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
-                        : const Icon(Icons.file_upload_rounded, size: 16),
-                    label: Text(_rendering ? 'RENDER...' : 'EXPORT MP4', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900)),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.crop_portrait_rounded, size: 12, color: StudioTheme.diaryGold),
+                        const SizedBox(width: 4),
+                        Text(
+                          '9:16  •  Hal ${visIdx + 1}/${_pages.length}',
+                          style: const TextStyle(
+                            color: StudioTheme.textPrimary,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                // Top-Right Primary Render CTA
+                Positioned(
+                  top: 2,
+                  right: 2,
+                  child: StudioRenderButton(
+                    rendering: _rendering,
+                    onPressed: _renderVideo,
+                  ),
+                ),
+                // Right-Side Vertical TikTok Quick Tool Rail
+                Positioned(
+                  right: 2,
+                  bottom: 4,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      StudioRailButton(
+                        icon: Icons.text_fields_rounded,
+                        label: 'Teks',
+                        active: _toolTab == 0,
+                        accentColor: StudioTheme.diaryGold,
+                        onTap: () => setState(() => _toolTab = 0),
+                      ),
+                      StudioRailButton(
+                        icon: Icons.palette_outlined,
+                        label: 'Gaya',
+                        active: _toolTab == 1,
+                        accentColor: StudioTheme.diaryGold,
+                        onTap: () => setState(() => _toolTab = 1),
+                      ),
+                      StudioRailButton(
+                        icon: Icons.auto_awesome_outlined,
+                        label: 'Preset',
+                        active: _toolTab == 2,
+                        accentColor: StudioTheme.diaryGold,
+                        onTap: () => setState(() => _toolTab = 2),
+                      ),
+                      StudioRailButton(
+                        icon: Icons.music_note_rounded,
+                        label: 'Audio',
+                        active: _toolTab == 3,
+                        accentColor: StudioTheme.diaryGold,
+                        onTap: () => setState(() => _toolTab = 3),
+                      ),
+                      StudioRailButton(
+                        icon: Icons.add_rounded,
+                        label: 'Tambah',
+                        accentColor: StudioTheme.primaryLight,
+                        onTap: _addPage,
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -278,10 +467,16 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
           ),
         ),
 
-        // 2. Playback & Visual Multi-Page Timeline Strip
+        // 2. TikTok / CapCut Multi-Track Timeline Strip
         Container(
-          color: const Color(0xFF0D1121),
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+          decoration: const BoxDecoration(
+            color: StudioTheme.bgSurface,
+            border: Border(
+              top: BorderSide(color: StudioTheme.borderSubtle),
+              bottom: BorderSide(color: StudioTheme.borderSubtle),
+            ),
+          ),
+          padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
           child: Column(
             children: [
               Row(
@@ -289,20 +484,43 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     onPressed: () => setState(() => _playing = !_playing),
-                    icon: Icon(_playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_filled_rounded, color: const Color(0xFFF59E0B), size: 30),
+                    icon: Icon(
+                      _playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      color: StudioTheme.textPrimary,
+                      size: 22,
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Ulang dari awal',
+                    onPressed: () => setState(() => _playheadSec = 0),
+                    icon: const Icon(
+                      Icons.skip_previous_rounded,
+                      color: StudioTheme.textSecondary,
+                      size: 19,
+                    ),
                   ),
                   Text(
                     '${_fmt(_playheadSec)} / ${_fmt(total)}',
-                    style: const TextStyle(color: Colors.white70, fontSize: 11, fontFamily: 'monospace', fontWeight: FontWeight.w700),
+                    style: const TextStyle(
+                      color: StudioTheme.textSecondary,
+                      fontSize: 11,
+                      fontFamily: 'monospace',
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   Expanded(
                     child: SliderTheme(
-                      data: SliderTheme.of(context).copyWith(trackHeight: 3, thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6)),
+                      data: SliderTheme.of(context).copyWith(
+                        trackHeight: 2.8,
+                        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5.5),
+                        overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                      ),
                       child: Slider(
                         value: _playheadSec.clamp(0, total),
                         max: total > 0 ? total : 1,
-                        activeColor: const Color(0xFFF59E0B),
-                        inactiveColor: Colors.white12,
+                        activeColor: StudioTheme.renderCta,
+                        inactiveColor: StudioTheme.borderSubtle,
                         onChanged: (v) => setState(() {
                           _playing = false;
                           _playheadSec = v;
@@ -310,66 +528,186 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
                       ),
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Tambah Halaman',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _addPage,
-                    icon: const Icon(Icons.add_box_rounded, color: Color(0xFFF59E0B), size: 22),
+                  InkWell(
+                    onTap: _addPage,
+                    borderRadius: BorderRadius.circular(7),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: StudioTheme.bgElevated,
+                        borderRadius: BorderRadius.circular(7),
+                        border: Border.all(color: StudioTheme.borderSubtle),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.add_rounded, size: 14, color: StudioTheme.diaryGold),
+                          SizedBox(width: 2),
+                          Text(
+                            'Hal',
+                            style: TextStyle(
+                              color: StudioTheme.textPrimary,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ],
               ),
+              const SizedBox(height: 2),
+              // Video Page Clips Track
               SizedBox(
-                height: 36,
+                height: 44,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: _pages.length,
                   separatorBuilder: (_, __) => const SizedBox(width: 6),
                   itemBuilder: (_, i) {
+                    final page = _pages[i];
                     final sel = i == _activePage;
                     final playingHere = i == visIdx;
                     return GestureDetector(
                       onTap: () => _selectPage(i),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        width: 118,
                         decoration: BoxDecoration(
-                          color: sel ? const Color(0xFFF59E0B).withValues(alpha: 0.22) : const Color(0xFF171C32),
-                          borderRadius: BorderRadius.circular(10),
+                          color: sel ? StudioTheme.bgElevated : StudioTheme.bgCard,
+                          borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                            color: playingHere ? const Color(0xFFF59E0B) : (sel ? Colors.white54 : Colors.white12),
-                            width: playingHere ? 1.8 : 1,
+                            color: playingHere
+                                ? StudioTheme.renderCta
+                                : (sel ? StudioTheme.textPrimary : StudioTheme.borderSubtle),
+                            width: playingHere || sel ? 1.5 : 1,
                           ),
                         ),
-                        child: Center(
-                          child: Text(
-                            'Hal ${i + 1} (${_pages[i].duration}s)',
-                            style: TextStyle(color: sel ? const Color(0xFFFDE68A) : Colors.white70, fontSize: 11, fontWeight: FontWeight.w800),
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              height: 3,
+                              decoration: const BoxDecoration(
+                                color: StudioTheme.diaryGold,
+                                borderRadius: BorderRadius.vertical(top: Radius.circular(7)),
+                              ),
+                            ),
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Text(
+                                            'Hal ${i + 1} • ${page.duration}s',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: StudioTheme.textPrimary,
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          Text(
+                                            page.quote.replaceAll('\n', ' '),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: StudioTheme.textMuted,
+                                              fontSize: 9,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (_pages.length > 1 && sel)
+                                      GestureDetector(
+                                        onTap: () => _removePage(i),
+                                        child: const Icon(
+                                          Icons.close_rounded,
+                                          size: 14,
+                                          color: StudioTheme.danger,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     );
                   },
                 ),
               ),
+              const SizedBox(height: 5),
+              // Mini Audio Track Bar (TikTok-style sound strip)
+              GestureDetector(
+                onTap: () => setState(() => _toolTab = 3),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: StudioTheme.primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: StudioTheme.primary.withValues(alpha: 0.25)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.graphic_eq_rounded, size: 13, color: StudioTheme.primaryLight),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Audio: $_selectedAudioTitle',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: StudioTheme.primaryLight,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const Text(
+                        'Ubah',
+                        style: TextStyle(
+                          color: StudioTheme.textSecondary,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         ),
 
-        // 3. CapCut-Style Bottom Tool Dock
+        // 3. Corporate Modern Bottom Editor Dock
         Expanded(
           flex: 4,
           child: Container(
-            color: const Color(0xFF0A0D1A),
+            color: StudioTheme.bgCanvas,
             child: Column(
               children: [
-                Row(
-                  children: [
-                    _dockTab(0, Icons.text_fields_rounded, 'Teks'),
-                    _dockTab(1, Icons.palette_rounded, 'Gaya'),
-                    _dockTab(2, Icons.auto_awesome_rounded, 'Preset'),
-                    _dockTab(3, Icons.music_note_rounded, 'Audio'),
-                  ],
+                Container(
+                  color: StudioTheme.bgSurface,
+                  child: Row(
+                    children: [
+                      _dockTab(0, Icons.text_fields_rounded, 'Teks'),
+                      _dockTab(1, Icons.palette_outlined, 'Gaya'),
+                      _dockTab(2, Icons.auto_awesome_outlined, 'Preset'),
+                      _dockTab(3, Icons.music_note_rounded, 'Audio'),
+                    ],
+                  ),
                 ),
-                const Divider(height: 1, color: Colors.white10),
+                const Divider(height: 1, color: StudioTheme.borderSubtle),
                 Expanded(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(12),
@@ -392,13 +730,30 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 8),
           decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: active ? const Color(0xFFF59E0B) : Colors.transparent, width: 2)),
+            border: Border(
+              bottom: BorderSide(
+                color: active ? StudioTheme.primaryLight : Colors.transparent,
+                width: 2,
+              ),
+            ),
           ),
-          child: Column(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 17, color: active ? const Color(0xFFF59E0B) : Colors.white54),
-              const SizedBox(height: 2),
-              Text(label, style: TextStyle(color: active ? const Color(0xFFF59E0B) : Colors.white54, fontSize: 10.5, fontWeight: FontWeight.w800)),
+              Icon(
+                icon,
+                size: 15,
+                color: active ? StudioTheme.primaryLight : StudioTheme.textMuted,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  color: active ? StudioTheme.textPrimary : StudioTheme.textMuted,
+                  fontSize: 11,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                ),
+              ),
             ],
           ),
         ),
@@ -408,6 +763,7 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
 
   Widget _buildToolPanel() {
     if (_toolTab == 0) {
+      final cur = _pages[_activePage];
       return Column(
         children: [
           Row(
@@ -416,8 +772,8 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
                 child: TextField(
                   controller: _dateCtrl,
                   onChanged: (_) => setState(_syncPageFromInputs),
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                  decoration: const InputDecoration(labelText: 'Header / Tanggal', isDense: true, border: OutlineInputBorder()),
+                  style: const TextStyle(color: StudioTheme.textPrimary, fontSize: 13),
+                  decoration: const InputDecoration(labelText: 'Header / Tanggal'),
                 ),
               ),
               const SizedBox(width: 8),
@@ -425,8 +781,8 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
                 child: TextField(
                   controller: _signCtrl,
                   onChanged: (_) => setState(_syncPageFromInputs),
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                  decoration: const InputDecoration(labelText: 'Tanda Tangan', isDense: true, border: OutlineInputBorder()),
+                  style: const TextStyle(color: StudioTheme.textPrimary, fontSize: 13),
+                  decoration: const InputDecoration(labelText: 'Tanda Tangan'),
                 ),
               ),
             ],
@@ -436,8 +792,79 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
             controller: _quoteCtrl,
             onChanged: (_) => setState(_syncPageFromInputs),
             maxLines: 3,
-            style: const TextStyle(color: Colors.white, fontSize: 13),
-            decoration: const InputDecoration(labelText: 'Isi Catatan Diary (Live Preview)', isDense: true, border: OutlineInputBorder()),
+            style: const TextStyle(color: StudioTheme.textPrimary, fontSize: 13),
+            decoration: const InputDecoration(labelText: 'Isi Catatan Diary'),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              _miniActionBtn(
+                icon: Icons.copy_rounded,
+                label: 'Duplikat',
+                onTap: _duplicateActivePage,
+              ),
+              const SizedBox(width: 6),
+              _miniActionBtn(
+                icon: Icons.chevron_left_rounded,
+                label: 'Geser Kiri',
+                enabled: _activePage > 0,
+                onTap: () => _moveActivePage(-1),
+              ),
+              const SizedBox(width: 6),
+              _miniActionBtn(
+                icon: Icons.chevron_right_rounded,
+                label: 'Geser Kanan',
+                enabled: _activePage < _pages.length - 1,
+                onTap: () => _moveActivePage(1),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const SizedBox(
+                width: 86,
+                child: Text(
+                  'Durasi Tulis',
+                  style: TextStyle(color: StudioTheme.textSecondary, fontSize: 11, fontWeight: FontWeight.w600),
+                ),
+              ),
+              Expanded(
+                child: Slider(
+                  value: cur.duration.toDouble().clamp(5, 30),
+                  min: 5,
+                  max: 30,
+                  divisions: 25,
+                  activeColor: StudioTheme.primaryLight,
+                  inactiveColor: StudioTheme.borderSubtle,
+                  onChanged: (v) => setState(() => cur.duration = v.round()),
+                ),
+              ),
+              _pillValue('${cur.duration}s'),
+            ],
+          ),
+          Row(
+            children: [
+              const SizedBox(
+                width: 86,
+                child: Text(
+                  'Jeda Baca',
+                  style: TextStyle(color: StudioTheme.textSecondary, fontSize: 11, fontWeight: FontWeight.w600),
+                ),
+              ),
+              Expanded(
+                child: Slider(
+                  value: cur.pauseDuration.toDouble().clamp(1, 6),
+                  min: 1,
+                  max: 6,
+                  divisions: 5,
+                  activeColor: StudioTheme.diaryGold,
+                  inactiveColor: StudioTheme.borderSubtle,
+                  onChanged: (v) => setState(() => cur.pauseDuration = v.round()),
+                ),
+              ),
+              _pillValue('${cur.pauseDuration}s'),
+            ],
           ),
         ],
       );
@@ -447,75 +874,356 @@ class _DiaryStudioTabState extends State<DiaryStudioTab>
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Kertas', style: TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 6),
+          const Text(
+            'GAYA KERTAS',
+            style: TextStyle(
+              color: StudioTheme.textMuted,
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.8,
+            ),
+          ),
+          const SizedBox(height: 8),
           Wrap(
             spacing: 8,
+            runSpacing: 8,
             children: _papers.map((p) {
-              final sel = _paperStyle == p;
-              return ChoiceChip(
-                selected: sel,
-                selectedColor: const Color(0xFFF59E0B),
-                label: Text(p.toUpperCase(), style: TextStyle(color: sel ? Colors.black : Colors.white70, fontSize: 11, fontWeight: FontWeight.w800)),
-                onSelected: (_) => setState(() => _paperStyle = p),
+              final sel = _paperStyle == p.$1;
+              return GestureDetector(
+                onTap: () => setState(() => _paperStyle = p.$1),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: sel ? StudioTheme.primary.withValues(alpha: 0.18) : StudioTheme.bgCard,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(
+                      color: sel ? StudioTheme.primaryLight : StudioTheme.borderSubtle,
+                      width: sel ? 1.4 : 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 14,
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: p.$3,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: Colors.white24),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        p.$2,
+                        style: TextStyle(
+                          color: sel ? StudioTheme.textPrimary : StudioTheme.textSecondary,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               );
             }).toList(),
           ),
-          const SizedBox(height: 10),
-          const Text('Tinta & Font', style: TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 6),
+          const SizedBox(height: 12),
+          const Text(
+            'WARNA TINTA',
+            style: TextStyle(
+              color: StudioTheme.textMuted,
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.8,
+            ),
+          ),
+          const SizedBox(height: 8),
           Wrap(
             spacing: 8,
-            runSpacing: 6,
-            children: [
-              ..._inks.map((i) {
-                final sel = _inkColor == i.$1;
-                return ChoiceChip(
-                  selected: sel,
-                  selectedColor: const Color(0xFFF59E0B),
-                  label: Text(i.$2, style: TextStyle(color: sel ? Colors.black : Colors.white70, fontSize: 11, fontWeight: FontWeight.w800)),
-                  onSelected: (_) => setState(() => _inkColor = i.$1),
-                );
-              }),
-              ..._fonts.map((f) {
-                final sel = _fontName == f;
-                return ChoiceChip(
-                  selected: sel,
-                  selectedColor: const Color(0xFF00E5FF),
-                  label: Text(f, style: TextStyle(color: sel ? Colors.black : Colors.white70, fontSize: 11, fontWeight: FontWeight.w800)),
-                  onSelected: (_) => setState(() => _fontName = f),
-                );
-              }),
-            ],
+            runSpacing: 8,
+            children: _inks.map((i) {
+              final sel = _inkColor == i.$1;
+              final swatch = parseHexColor(i.$1);
+              return GestureDetector(
+                onTap: () => setState(() => _inkColor = i.$1),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: sel ? StudioTheme.bgElevated : StudioTheme.bgCard,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(
+                      color: sel ? StudioTheme.primaryLight : StudioTheme.borderSubtle,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 13,
+                        height: 13,
+                        decoration: BoxDecoration(
+                          color: swatch,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white38),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        i.$2,
+                        style: TextStyle(
+                          color: sel ? StudioTheme.textPrimary : StudioTheme.textSecondary,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'FONT TULISAN',
+            style: TextStyle(
+              color: StudioTheme.textMuted,
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.8,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _fonts.map((f) {
+              final sel = _fontName == f;
+              return GestureDetector(
+                onTap: () => setState(() => _fontName = f),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: sel ? StudioTheme.primary : StudioTheme.bgCard,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: sel ? StudioTheme.primaryLight : StudioTheme.borderSubtle,
+                    ),
+                  ),
+                  child: Text(
+                    f[0].toUpperCase() + f.substring(1),
+                    style: TextStyle(
+                      color: sel ? Colors.white : StudioTheme.textSecondary,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
           ),
         ],
       );
     }
 
     if (_toolTab == 2) {
-      if (_loadingMeta) {
-        return const Center(child: CircularProgressIndicator(color: Color(0xFFF59E0B)));
-      }
-      return Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: _presets.map((p) {
-          return ActionChip(
-            backgroundColor: const Color(0xFF171C32),
-            side: BorderSide(color: const Color(0xFFF59E0B).withValues(alpha: 0.45)),
-            label: Text(p.title, style: const TextStyle(color: Color(0xFFFDE68A), fontSize: 11.5, fontWeight: FontWeight.w700)),
-            onPressed: () => _applyPreset(p),
-          );
-        }).toList(),
+      final allPresets = [..._builtInPresets, ..._presets];
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text(
+                'TEMPLATE CEPAT DIARY',
+                style: TextStyle(
+                  color: StudioTheme.textMuted,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.8,
+                ),
+              ),
+              const Spacer(),
+              if (_loadingMeta)
+                const SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: StudioTheme.primaryLight),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: allPresets.map((p) {
+              return GestureDetector(
+                onTap: () => _applyPreset(p),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: StudioTheme.bgCard,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: StudioTheme.borderSubtle),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.auto_awesome_rounded, size: 13, color: StudioTheme.diaryGold),
+                      const SizedBox(width: 6),
+                      Text(
+                        p.title,
+                        style: const TextStyle(
+                          color: StudioTheme.textPrimary,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ],
       );
     }
 
-    return DropdownButtonFormField<String>(
-      initialValue: _audios.any((a) => a.id == _audioFile) ? _audioFile : (_audios.isNotEmpty ? _audios.first.id : null),
-      dropdownColor: const Color(0xFF121629),
-      decoration: const InputDecoration(labelText: 'Pilih Musik BGM Cloud Run', border: OutlineInputBorder()),
-      items: _audios.map((a) => DropdownMenuItem(value: a.id, child: Text(a.title, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12.5)))).toList(),
-      onChanged: (v) => setState(() => _audioFile = v ?? ''),
+    if (_loadingMeta) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(20),
+          child: CircularProgressIndicator(color: StudioTheme.primaryLight),
+        ),
+      );
+    }
+    if (_audios.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(16),
+          child: Text(
+            'Daftar musik latar belum tersedia.',
+            style: TextStyle(color: StudioTheme.textMuted, fontSize: 12),
+          ),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'MUSIK LATAR (BGM)',
+          style: TextStyle(
+            color: StudioTheme.textMuted,
+            fontSize: 10,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.8,
+          ),
+        ),
+        const SizedBox(height: 8),
+        for (final a in _audios)
+          GestureDetector(
+            onTap: () => setState(() => _audioFile = a.id),
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: _audioFile == a.id
+                    ? StudioTheme.primary.withValues(alpha: 0.15)
+                    : StudioTheme.bgCard,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: _audioFile == a.id ? StudioTheme.primaryLight : StudioTheme.borderSubtle,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.music_note_rounded,
+                    size: 16,
+                    color: _audioFile == a.id ? StudioTheme.primaryLight : StudioTheme.textMuted,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      a.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _audioFile == a.id ? StudioTheme.textPrimary : StudioTheme.textSecondary,
+                        fontSize: 12.5,
+                        fontWeight: _audioFile == a.id ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  if (_audioFile == a.id)
+                    const Icon(Icons.check_circle_rounded, size: 16, color: StudioTheme.primaryLight),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _pillValue(String text) {
+    return Container(
+      width: 38,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      decoration: BoxDecoration(
+        color: StudioTheme.bgCard,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: StudioTheme.borderSubtle),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: StudioTheme.primaryLight,
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+  }
+
+  Widget _miniActionBtn({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    bool enabled = true,
+  }) {
+    return Expanded(
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          decoration: BoxDecoration(
+            color: enabled ? StudioTheme.bgCard : StudioTheme.bgSurface,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: StudioTheme.borderSubtle),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 14,
+                color: enabled ? StudioTheme.diaryGold : StudioTheme.textMuted,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  color: enabled ? StudioTheme.textPrimary : StudioTheme.textMuted,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
