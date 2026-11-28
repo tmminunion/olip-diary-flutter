@@ -1,0 +1,89 @@
+name: Build Olip & Diary Studio Android APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: build-olip-diary-apk-${{ github.event_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Analyze, Test & Build Release APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Flutter (Stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Resolve Version
+        id: meta
+        run: |
+          VER_NAME="1.0.${GITHUB_RUN_NUMBER}"
+          VER_CODE="${GITHUB_RUN_NUMBER}"
+          echo "version_name=${VER_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VER_CODE}" >> "$GITHUB_OUTPUT"
+
+      - name: Bootstrap Android Project
+        run: |
+          rm -rf android /tmp/olip_tpl
+          flutter create /tmp/olip_tpl --project-name olip_diary_studio --org id.nufat --platforms=android
+          cp -r /tmp/olip_tpl/android ./android
+          rm -rf /tmp/olip_tpl
+
+          python3 - <<'PYEOF'
+          import re
+          mpath = "android/app/src/main/AndroidManifest.xml"
+          m = open(mpath, "r", encoding="utf-8").read()
+          m = re.sub(r'android:label="[^"]*"', 'android:label="Olip &amp; Diary Studio"', m)
+          if 'android.permission.INTERNET' not in m:
+              m = m.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
+          open(mpath, "w", encoding="utf-8").write(m)
+          PYEOF
+
+      - name: Install Dependencies & Generate App Icons
+        run: |
+          flutter pub get
+          dart run flutter_launcher_icons
+
+      - name: Static Analysis
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run Unit Tests
+        run: flutter test
+
+      - name: Build Release APK
+        run: |
+          flutter build apk --release \
+            --build-name="${{ steps.meta.outputs.version_name }}" \
+            --build-number="${{ steps.meta.outputs.version_code }}"
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            "Olip-Diary-Studio-v${{ steps.meta.outputs.version_name }}-code${{ steps.meta.outputs.version_code }}-release.apk"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.meta.outputs.version_name }}+${{ steps.meta.outputs.version_code }}
+          name: Olip & Diary Studio v${{ steps.meta.outputs.version_name }} (Build ${{ steps.meta.outputs.version_code }})
+          body: |
+            Build otomatis Release APK **Olip & Diary Video Studio** (`v${{ steps.meta.outputs.version_name }}+${{ steps.meta.outputs.version_code }}`) dengan Cloud Run Render Engine (`asia-southeast2`).
+          files: |
+            Olip-Diary-Studio-v${{ steps.meta.outputs.version_name }}-code${{ steps.meta.outputs.version_code }}-release.apk
+          make_latest: true
